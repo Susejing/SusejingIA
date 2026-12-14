@@ -2,7 +2,7 @@
 // Motores: Kilo (IA de Kino) o tu propia llave de Mistral, Groq u OpenRouter.
 // La llave la guarda cada usuario en su aparato; nunca va incluida en el plugin.
 
-var VERSION = '0.1.1';
+var VERSION = '0.1.2';
 
 // ── Proveedores (API estilo OpenAI) ──────────────────────────────────────────
 var PROVIDERS = {
@@ -218,6 +218,18 @@ function chatView(state, ctx) {
         ) },
         { type: 'Button', key: 'empty-go', variant: 'primary', padding: { y: 12 }, labelText: 'Configurar llaves y motor', labelTextEn: 'Set keys and engine', onPressed: { event: 'tab', arg: 'ajustes' } }
       ]
+    });
+  } else {
+    children.push({
+      type: 'Card', key: 'cfg-go', flush: true,
+      onTap: { event: 'tab', arg: 'ajustes' },
+      children: [{
+        type: 'Row', key: 'cfg-go-r', padding: { x: 12, y: 10 }, gap: 8,
+        children: [
+          { type: 'Icon', name: 'settings', color: 'muted' },
+          { type: 'Text', text: 'Configurar llaves y motor', textEn: 'Set keys and engine', style: 'caption', color: 'muted' }
+        ]
+      }]
     });
   }
   msgs.forEach((m, i) => children.push(bubble(m, i)));
