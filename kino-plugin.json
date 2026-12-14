@@ -1,114 +1,95 @@
 {
-  "id": "archive-org",
-  "name": "Internet Archive",
-  "version": "1.6.1",
-  "apiVersion": 37,
+  "id": "susejingia",
+  "name": "SusejingIA",
+  "version": "0.1.0",
+  "apiVersion": 33,
   "entry": "plugin.js",
-  "description": "Películas de dominio público y televisión clásica de archive.org",
-  "author": "kinotvapp",
-  "homepage": "https://github.com/kinotvapp/kino-plugin-archive",
-  "hosts": [
-    "archive.org",
-    "*.archive.org"
+  "description": "SusejingIA: asistente de chat con IA. Usa Kilo (la IA de Kino) o tu propia llave de Mistral, Groq u OpenRouter.",
+  "descriptionEn": "SusejingIA: AI chat assistant. Uses Kilo (Kino's AI) or your own Mistral, Groq or OpenRouter key.",
+  "author": "Susejing",
+  "homepage": "https://github.com/Susejing/SusejingIA",
+  "discoverable": true,
+  "categories": [
+    "utilities"
   ],
   "capabilities": [
-    "search",
-    "home",
-    "browse",
-    "episodes",
-    "resolve",
-    "download",
     "screen",
-    "homeWidget"
+    "ai"
+  ],
+  "hosts": [
+    "api.mistral.ai",
+    "api.groq.com",
+    "openrouter.ai"
   ],
   "screen": {
-    "label": "Internet Archive",
-    "icon": "movie",
+    "label": "SusejingIA",
+    "labelEn": "SusejingIA",
+    "icon": "magic",
     "menuOpens": "screen",
     "opensFrom": [
-      "menu"
-    ]
-  },
-  "color": "#E0A030",
-  "theme": {
-    "accent": "#E0A030",
-    "onAccent": "#1A1204",
-    "background": "#0F0D09",
-    "surface": "#1B1710"
-  },
-  "icon": "icon.png",
-  "settings": [
-    {
-      "key": "url1",
-      "label": "Dirección 1",
-      "type": "url",
-      "hint": "https://archive.org/details/… o una búsqueda"
-    },
-    {
-      "key": "cat1",
-      "label": "Categoría 1",
-      "type": "text",
-      "hint": "Opcional: nombre de la fila en el Home"
-    },
-    {
-      "key": "url2",
-      "label": "Dirección 2",
-      "type": "url",
-      "hint": "https://archive.org/details/… o una búsqueda"
-    },
-    {
-      "key": "cat2",
-      "label": "Categoría 2",
-      "type": "text",
-      "hint": "Opcional: nombre de la fila en el Home"
-    },
-    {
-      "key": "url3",
-      "label": "Dirección 3",
-      "type": "url",
-      "hint": "https://archive.org/details/… o una búsqueda"
-    },
-    {
-      "key": "cat3",
-      "label": "Categoría 3",
-      "type": "text",
-      "hint": "Opcional: nombre de la fila en el Home"
-    },
-    {
-      "key": "url4",
-      "label": "Dirección 4",
-      "type": "url",
-      "hint": "https://archive.org/details/… o una búsqueda"
-    },
-    {
-      "key": "cat4",
-      "label": "Categoría 4",
-      "type": "text",
-      "hint": "Opcional: nombre de la fila en el Home"
-    },
-    {
-      "key": "url5",
-      "label": "Dirección 5",
-      "type": "url",
-      "hint": "https://archive.org/details/… o una búsqueda"
-    },
-    {
-      "key": "cat5",
-      "label": "Categoría 5",
-      "type": "text",
-      "hint": "Opcional: nombre de la fila en el Home"
-    },
-    {
-      "key": "url6",
-      "label": "Dirección 6",
-      "type": "url",
-      "hint": "https://archive.org/details/… o una búsqueda"
-    },
-    {
-      "key": "cat6",
-      "label": "Categoría 6",
-      "type": "text",
-      "hint": "Opcional: nombre de la fila en el Home"
+      "menu",
+      "settings"
+    ],
+    "settingsButton": {
+      "label": "Abrir SusejingIA",
+      "labelEn": "Open SusejingIA"
     }
-  ]
+  },
+  "provides": {
+    "ai": {
+      "summary": "IA de SusejingIA para otros plugins: chat con Kilo o con tu llave de Mistral, Groq u OpenRouter",
+      "calls": {
+        "models": {
+          "out": {
+            "models": "Model[]",
+            "default": "string"
+          }
+        },
+        "ask": {
+          "in": {
+            "prompt": "string",
+            "system": "string?",
+            "model": "string?",
+            "history": "History[]?",
+            "temperature": "number?",
+            "engine": "string?"
+          },
+          "out": {
+            "text": "string",
+            "model": "string"
+          }
+        },
+        "askJson": {
+          "in": {
+            "prompt": "string",
+            "system": "string?",
+            "model": "string?",
+            "history": "History[]?",
+            "temperature": "number?",
+            "engine": "string?"
+          },
+          "out": {
+            "json": "string",
+            "model": "string"
+          }
+        }
+      },
+      "types": {
+        "History": {
+          "role": "string",
+          "text": "string"
+        },
+        "Model": {
+          "name": "string",
+          "id": "string",
+          "default": "boolean",
+          "engine": "string"
+        }
+      }
+    }
+  },
+  "signature": {
+    "authorKey": "be399eb52081ebfee672d8dc768ee2ddb3c141a0fd55f8238c8c2290add57e7a",
+    "value": "59f25be520c378fb374445edd756a633b20231329b88b49941d0d0264353836d39f2c5f6ea7c66f68fc4f356b8a3d2b9dd749cb2f28a951e59e82b750ee90006"
+  }
 }
