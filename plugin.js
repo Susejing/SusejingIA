@@ -1,8 +1,8 @@
-// SusejingIA 0.1.0 — asistente de chat con IA para Kino
+// SusejingIA 0.1.1 — asistente de chat con IA para Kino
 // Motores: Kilo (IA de Kino) o tu propia llave de Mistral, Groq u OpenRouter.
 // La llave la guarda cada usuario en su aparato; nunca va incluida en el plugin.
 
-var VERSION = '0.1.0';
+var VERSION = '0.1.1';
 
 // ── Proveedores (API estilo OpenAI) ──────────────────────────────────────────
 var PROVIDERS = {
@@ -213,9 +213,10 @@ function chatView(state, ctx) {
       type: 'Column', key: 'empty', padding: { x: 24, y: 40 }, children: [
         { type: 'Text', key: 'empty-h', style: 'h3', bold: true, ...twin('SusejingIA', 'SusejingIA') },
         { type: 'Text', key: 'empty-t', color: 'muted', padding: { y: 8 }, ...twin(
-          'Tu asistente de IA. Motor actual: ' + (motorOf() === 'auto' ? 'Automático' : motorOf()) + '. Configura llaves o cambia de motor en Ajustes (arriba a la derecha).',
-          'Your AI assistant. Current engine: ' + (motorOf() === 'auto' ? 'Automatic' : motorOf()) + '. Set keys or change engine in Settings (top right).'
-        ) }
+          'Tu asistente de IA. Motor actual: ' + (motorOf() === 'auto' ? 'Automático' : motorOf()) + '. Toca el botón de abajo para configurar tus llaves y tu motor.',
+          'Your AI assistant. Current engine: ' + (motorOf() === 'auto' ? 'Automatic' : motorOf()) + '. Tap the button below to set your keys and engine.'
+        ) },
+        { type: 'Button', key: 'empty-go', variant: 'primary', padding: { y: 12 }, labelText: 'Configurar llaves y motor', labelTextEn: 'Set keys and engine', onPressed: { event: 'tab', arg: 'ajustes' } }
       ]
     });
   }
