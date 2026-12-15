@@ -1,4 +1,4 @@
-// SusejingIA 0.1.1 — asistente de chat con IA para Kino
+// SusejingIA 0.1.4 — asistente de chat con IA para Kino
 // Motores: Kilo (IA de Kino) o tu propia llave de Mistral, Groq u OpenRouter.
 // La llave la guarda cada usuario en su aparato; nunca va incluida en el plugin.
 
@@ -60,9 +60,13 @@ function kiloReady() {
   return Date.now() >= until;
 }
 function within(p, ms) {
+  // v0.1.4 — setTimeout NO corre en el sandbox de Kino (regla de oficio:
+  // solo kino.sleep). La carrera vieja quedaba colgada para siempre si
+  // Kilo no respondía, y quien la llamaba (MangaTrack) se quedaba en
+  // «Pidiendo recomendaciones…» eterno.
   return Promise.race([
     Promise.resolve(p),
-    new Promise((res) => setTimeout(() => res(null), ms))
+    kino.sleep(ms).then(function () { return null; })
   ]);
 }
 async function kiloAsk(req, ms) {
@@ -388,6 +392,7 @@ function proto_ai_models() {
 }
 
 async function proto_ai_ask(arg) {
+  await null;
   const a = arg || {};
   const pregunta = String(a.prompt || '').trim();
   if (!pregunta) throw fail('badRequest', 'Falta prompt.');
@@ -422,6 +427,7 @@ async function proto_ai_ask(arg) {
 }
 
 async function proto_ai_askJson(arg) {
+  await null;
   const r = await proto_ai_ask(arg);
   const s = String(r.text).trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '');
   JSON.parse(s);
