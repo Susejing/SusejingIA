@@ -2,7 +2,7 @@
 // Motores: Kilo (IA de Kino) o tu propia llave de Mistral, Groq u OpenRouter.
 // La llave la guarda cada usuario en su aparato; nunca va incluida en el plugin.
 
-var VERSION = '0.1.2';
+var VERSION = '0.1.3';
 
 // ── Proveedores (API estilo OpenAI) ──────────────────────────────────────────
 var PROVIDERS = {
@@ -193,13 +193,13 @@ function bubble(m, i) {
   return {
     type: 'Row', key: 'row-' + i, justify: mine ? 'end' : 'start', padding: { x: 12, y: 4 },
     children: [{
-      type: 'Card', key: 'bub-' + i, variant: 'filled',
-      child: {
+      type: 'Card', key: 'bub-' + i,
+      children: [{
         type: 'Column', key: 'bubc-' + i, padding: { x: 12, y: 8 }, children: [
           { type: 'Text', key: 'bt-' + i, ...twin(m.text, m.text) },
           m.model ? { type: 'Text', key: 'bm-' + i, style: 'caption', color: 'muted', ...twin(m.model, m.model) } : null
         ].filter(Boolean)
-      }
+      }]
     }]
   };
 }
@@ -216,7 +216,7 @@ function chatView(state, ctx) {
           'Tu asistente de IA. Motor actual: ' + (motorOf() === 'auto' ? 'Automático' : motorOf()) + '. Toca el botón de abajo para configurar tus llaves y tu motor.',
           'Your AI assistant. Current engine: ' + (motorOf() === 'auto' ? 'Automatic' : motorOf()) + '. Tap the button below to set your keys and engine.'
         ) },
-        { type: 'Button', key: 'empty-go', variant: 'primary', padding: { y: 12 }, labelText: 'Configurar llaves y motor', labelTextEn: 'Set keys and engine', onPressed: { event: 'tab', arg: 'ajustes' } }
+        { type: 'ElevatedButton', key: 'empty-go', labelText: 'Configurar llaves y motor', labelTextEn: 'Set keys and engine', onPressed: { event: 'tab', arg: 'ajustes' } }
       ]
     });
   } else {
@@ -235,11 +235,13 @@ function chatView(state, ctx) {
   msgs.forEach((m, i) => children.push(bubble(m, i)));
   return {
     type: 'Column', key: 'chat-col', children: [
-      { type: 'ListView', key: 'msgs', weight: 1, children },
+      { type: 'ListView', key: 'msgs', flex: 1, stickToBottom: true, items: children },
       {
-        type: 'Row', key: 'input-row', padding: { x: 8, y: 8 }, children: [
-          { type: 'TextField', key: 'msg', weight: 1, maxLength: 2000, hint: 'Escribe un mensaje', hintEn: 'Type a message', onSubmitted: SEND },
-          { type: 'IconButton', key: 'send', icon: 'send', onPressed: SEND }
+        type: 'Form', key: 'input-form', onSubmitted: 'send', padding: { x: 8, y: 8 }, children: [
+          { type: 'Row', key: 'input-row', gap: 8, crossAxisAlignment: 'center', children: [
+            { type: 'TextField', key: 'msg', flex: 1, maxLength: 2000, value: String((state.inputs && state.inputs.msg) || ''), hintText: 'Escribe un mensaje', hintEn: 'Type a message', onChanged: 'msgTxt' },
+            { type: 'ElevatedButton', key: 'send-btn', icon: 'send', submit: true, labelText: 'Enviar', labelTextEn: 'Send' }
+          ] }
         ]
       }
     ]
@@ -252,25 +254,27 @@ function settingsView(state, ctx) {
     .concat(PROV_KEYS.map((p) => ({ value: p, label: 'Solo ' + PROVIDERS[p].label })));
   const children = [];
   children.push(group('g-motor', 'Motor de IA', 'AI engine', [
-    { type: 'RadioGroup', key: 'setMotor', value: motor, onChanged: { event: 'setMotor' }, options: motorOpts }
+    { type: 'RadioGroup', key: 'setMotor', value: motor, onChanged: 'setMotor', options: motorOpts }
   ]));
   PROV_KEYS.forEach((p) => {
     const tiene = !!getStr(keyOf(p));
     children.push(group('g-' + p, PROVIDERS[p].label + (tiene ? ' ✓ llave guardada' : ' · sin llave'), PROVIDERS[p].labelEn + (tiene ? ' ✓ key saved' : ' · no key'), [
-      { type: 'TextField', key: 'key-' + p, maxLength: 300, hint: 'API key de ' + PROVIDERS[p].label, hintEn: PROVIDERS[p].label + ' API key', onSubmitted: { event: 'setKey', arg: p } },
-      { type: 'TextField', key: 'model-' + p, maxLength: 120, hint: 'Modelo (por defecto: ' + (getStr(modelKeyOf(p)) || PROVIDERS[p].model) + ')', hintEn: 'Model (default: ' + (getStr(modelKeyOf(p)) || PROVIDERS[p].model) + ')', onSubmitted: { event: 'setModel', arg: p } },
+      { type: 'TextField', key: 'key-' + p, maxLength: 300, hintText: 'API key de ' + PROVIDERS[p].label, hintEn: PROVIDERS[p].label + ' API key', onChanged: 'kt-' + p },
+      { type: 'ElevatedButton', key: 'save-' + p, labelText: 'Guardar llave', labelTextEn: 'Save key', onPressed: { event: 'saveKey', arg: p } },
+      { type: 'TextField', key: 'model-' + p, maxLength: 120, hintText: 'Modelo (por defecto: ' + (getStr(modelKeyOf(p)) || PROVIDERS[p].model) + ')', hintEn: 'Model (default: ' + (getStr(modelKeyOf(p)) || PROVIDERS[p].model) + ')', onChanged: 'mt-' + p },
+      { type: 'ElevatedButton', key: 'savem-' + p, labelText: 'Guardar modelo', labelTextEn: 'Save model', onPressed: { event: 'saveModel', arg: p } },
       { type: 'Text', key: 'hint-' + p, style: 'caption', color: 'muted', padding: { x: 4 }, ...twin(PROVIDERS[p].keyHint, PROVIDERS[p].keyHint) }
     ]));
   });
   children.push({
-    type: 'Button', key: 'borrar', variant: 'secondary', padding: { x: 12, y: 16 },
-    labelText: 'Borrar la conversación', labelTextEn: 'Clear conversation', onPressed: 'borrar'
+    type: 'ElevatedButton', key: 'borrar',
+    labelText: 'Borrar la conversación', labelTextEn: 'Clear conversation', onPressed: { event: 'borrar' }
   });
   children.push({
     type: 'Text', key: 'ver', style: 'caption', color: 'muted', padding: { x: 12, y: 8 },
     ...twin('SusejingIA v' + VERSION + ' por Susejing · Tus llaves se quedan en tu aparato.', 'SusejingIA v' + VERSION + ' by Susejing · Your keys stay on your device.')
   });
-  return { type: 'SingleChildScrollView', key: 'settings-scroll', child: { type: 'Column', key: 'settings-col', children } };
+  return { type: 'SingleChildScrollView', key: 'settings-scroll', children: [{ type: 'Column', key: 'settings-col', children }] };
 }
 
 function screen({ state = {}, route, ...ctx } = {}) {
@@ -280,8 +284,8 @@ function screen({ state = {}, route, ...ctx } = {}) {
   return {
     type: 'Scaffold', key: 'root',
     appBar: {
-      title: twin('SusejingIA', 'SusejingIA'),
-      actions: [{ type: 'IconButton', key: 'tab', icon: tab === 'chat' ? 'settings' : 'chat', onPressed: { event: 'tab', arg: tab === 'chat' ? 'ajustes' : 'chat' } }]
+      type: 'AppBar', key: 'bar-sia', title: 'SusejingIA',
+      actions: [{ type: 'IconButton', key: 'tab', icon: tab === 'chat' ? 'settings' : 'chat', labelText: tab === 'chat' ? 'Ajustes' : 'Chat', labelTextEn: tab === 'chat' ? 'Settings' : 'Chat', onPressed: { event: 'tab', arg: tab === 'chat' ? 'ajustes' : 'chat' } }]
     },
     body
   };
@@ -289,9 +293,22 @@ function screen({ state = {}, route, ...ctx } = {}) {
 
 function screenEvent({ name, value, arg, state = {}, ...ctx } = {}) {
   const v = arg !== undefined ? arg : value;
+  if (String(name).indexOf('kt-') === 0) {
+    const p = String(name).slice(3);
+    if (PROV_KEYS.indexOf(p) >= 0) state.inputs = Object.assign({}, state.inputs || {}, { ['k_' + p]: String(v == null ? '' : v) });
+    return { state };
+  }
+  if (String(name).indexOf('mt-') === 0) {
+    const p = String(name).slice(3);
+    if (PROV_KEYS.indexOf(p) >= 0) state.inputs = Object.assign({}, state.inputs || {}, { ['m_' + p]: String(v == null ? '' : v) });
+    return { state };
+  }
   switch (name) {
     case 'tab':
       state.tab = v === 'ajustes' ? 'ajustes' : 'chat';
+      return { state };
+    case 'msgTxt':
+      state.inputs = Object.assign({}, state.inputs || {}, { msg: String(v == null ? '' : v) });
       return { state };
     case 'setMotor': {
       const m = String(v || 'auto');
@@ -307,6 +324,19 @@ function screenEvent({ name, value, arg, state = {}, ...ctx } = {}) {
     case 'setModel': {
       const p = String(arg || '');
       if (PROV_KEYS.indexOf(p) >= 0) setStr(modelKeyOf(p), String(v == null ? '' : v).trim());
+      state.tab = 'ajustes';
+      return { state };
+    }
+    case 'saveKey': {
+      const p = String(arg || '');
+      const val = String((state.inputs || {})['k_' + p] || '').trim();
+      if (PROV_KEYS.indexOf(p) >= 0 && val) setStr(keyOf(p), val);
+      return { state };
+    }
+    case 'saveModel': {
+      const p = String(arg || '');
+      const val = String((state.inputs || {})['m_' + p] || '').trim();
+      if (PROV_KEYS.indexOf(p) >= 0) setStr(modelKeyOf(p), val);
       state.tab = 'ajustes';
       return { state };
     }
@@ -369,7 +399,7 @@ async function proto_ai_ask(arg) {
 
   async function intento(m) {
     if (m === KILO) {
-      const r = await kiloAsk({ prompt: pregunta, system: a.system || SYS, history: hist }, 45000);
+      const r = await kiloAsk({ prompt: pregunta, system: a.system || SYS, history: hist }, 9000);
       return r && r.text ? { text: r.text, model: 'Kilo (IA de Kino)' } : null;
     }
     const msgs = [{ role: 'system', content: a.system || SYS }]
