@@ -1,7 +1,7 @@
 {
   "id": "susejingia",
   "name": "SusejingIA",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "apiVersion": 33,
   "entry": "plugin.js",
   "description": "SusejingIA: asistente de chat con IA. Usa Kilo (la IA de Kino) o tu propia llave de Mistral, Groq u OpenRouter.",
@@ -90,6 +90,6 @@
   },
   "signature": {
     "authorKey": "be399eb52081ebfee672d8dc768ee2ddb3c141a0fd55f8238c8c2290add57e7a",
-    "value": "f6816a9019ea0931d7d341c010652a010626575a249dd9f83f537a39c85000329ba2ee353bd7060223a80562383458c74f9fc9afe90a7b5e40a4e305dfd2e400"
+    "value": "bf1287f344f9ff88753680e38fba2a08df43b258ddb6500d53e2feb1294a0b3f518904a7a9c0086f3cf345e53d83e6a845a036708dfd0992187dd54cba1aa506"
   }
 }
