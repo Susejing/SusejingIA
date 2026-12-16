@@ -4,6 +4,7 @@
   "version": "0.1.4",
   "apiVersion": 33,
   "entry": "plugin.js",
+  "icon": "icon.png",
   "description": "SusejingIA: asistente de chat con IA. Usa Kilo (la IA de Kino) o tu propia llave de Mistral, Groq u OpenRouter.",
   "descriptionEn": "SusejingIA: AI chat assistant. Uses Kilo (Kino's AI) or your own Mistral, Groq or OpenRouter key.",
   "author": "Susejing",
