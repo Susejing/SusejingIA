@@ -1,7 +1,7 @@
 {
   "id": "susejingia",
   "name": "SusejingIA",
-  "version": "0.1.4",
+  "version": "0.2.0",
   "apiVersion": 33,
   "entry": "plugin.js",
   "icon": "icon.png",
@@ -91,6 +91,36 @@
   },
   "signature": {
     "authorKey": "be399eb52081ebfee672d8dc768ee2ddb3c141a0fd55f8238c8c2290add57e7a",
-    "value": "3576782172ddefe507b34ae7a725e1df278a5f58672d99bc2f8d902fa014616984b403c038e8a49f37213285985a88f6b0a17a46918a8c0072ed6590201b5f0c"
+    "value": "69bff21c8dcabb6a254d1a4da5ae084b64d9c83d61c7aac5ff0ecb72adf052941973eda134013c86bcc44c28e9988db8c5a2c77a06f20c397f2d7dac865e2302"
+  },
+  "consumes": {
+    "anifeed": {
+      "author": "Susejing",
+      "door": "emision",
+      "calls": [
+        "dia"
+      ]
+    },
+    "anifeedNoticias": {
+      "author": "Susejing",
+      "door": "noticias",
+      "calls": [
+        "list"
+      ]
+    },
+    "anitrack": {
+      "author": "Susejing",
+      "door": "manga",
+      "calls": [
+        "whoami"
+      ]
+    },
+    "otros": {
+      "author": "xuper-plugin",
+      "door": "catalog",
+      "calls": [
+        "search"
+      ]
+    }
   }
 }

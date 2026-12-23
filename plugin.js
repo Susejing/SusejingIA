@@ -1,8 +1,11 @@
-// SusejingIA 0.1.4 — asistente de chat con IA para Kino
-// Motores: Kilo (IA de Kino) o tu propia llave de Mistral, Groq u OpenRouter.
-// La llave la guarda cada usuario en su aparato; nunca va incluida en el plugin.
+// SusejingIA 0.2.0 — «El centro del ecosistema»
+// Asistente de IA para Kino y hub de conexión con los plugins de Susejing:
+// AniFeed (emisión del día y noticias), AniTrack (cuenta) y, por federación,
+// catálogos de otros autores (p. ej. ClaudIA). Motores: Kilo (IA de Kino) o tu
+// propia llave de Mistral, Groq u OpenRouter. La llave la guarda cada usuario
+// en su aparato; nunca va incluida en el plugin.
 
-var VERSION = '0.1.3';
+var VERSION = '0.2.0';
 
 // ── Proveedores (API estilo OpenAI) ──────────────────────────────────────────
 var PROVIDERS = {
@@ -34,6 +37,7 @@ var KILO = 'kilo';
 // ── Guardado ─────────────────────────────────────────────────────────────────
 var K_MOTOR = 'sia:motor';
 var K_CONV = 'sia:conv';
+var K_HOMEASKED = 'sia:homeAsked';
 var keyOf = (p) => 'sia:key:' + p;
 var modelKeyOf = (p) => 'sia:model:' + p;
 
@@ -112,6 +116,10 @@ async function providerAsk(prov, messages, temperature) {
   let data = null;
   try { data = await res.json(); } catch (e) {}
   if (!res.ok || (status && status >= 400) || !data) {
+    // v0.2.0 — el 402 ya no grita en inglés: la cuota agotada se explica sola.
+    if (status === 402) {
+      throw fail('quota', p.label + ' rechazó la llamada: tu cuenta se quedó sin saldo ni cuota (HTTP 402). Prueba otra llave, usa Groq u OpenRouter (tienen planes gratis) o cambia el motor a Kilo en Ajustes.');
+    }
     const msg = data && data.error && (data.error.message || data.error) || ('HTTP ' + status);
     throw fail(status === 401 || status === 403 ? 'badKey' : 'provider', p.label + ': ' + msg);
   }
@@ -132,17 +140,27 @@ function motorOf() {
   return m || 'auto';
 }
 
-async function responder(pregunta) {
+function motorLabel() {
+  const m = motorOf();
+  if (m === 'auto') return 'Automático';
+  if (m === KILO) return 'Kilo';
+  return PROVIDERS[m] ? PROVIDERS[m].label : m;
+}
+
+async function responder(pregunta, contexto) {
   const motor = motorOf();
   const hist = loadConv();
   const history = historyOf(hist).slice(0, -1);
+  const sys = contexto
+    ? SYS + '\n\nDatos del ecosistema de Susejing para esta respuesta (puedes citarlos; si faltan, dilo sin inventar):\n' + contexto
+    : SYS;
 
   async function viaKilo() {
-    const r = await kiloAsk({ prompt: pregunta, system: SYS, history });
+    const r = await kiloAsk({ prompt: pregunta, system: sys, history }, 20000);
     return r && r.text ? { text: r.text, model: 'Kilo (IA de Kino)' } : null;
   }
   async function viaProv(p) {
-    const msgs = [{ role: 'system', content: SYS }].concat(history.map((h) => ({ role: h.role, content: h.text })), [{ role: 'user', content: pregunta }]);
+    const msgs = [{ role: 'system', content: sys }].concat(history.map((h) => ({ role: h.role, content: h.text })), [{ role: 'user', content: pregunta }]);
     const r = await providerAsk(p, msgs);
     return r ? { text: r.text, model: PROVIDERS[p].label + ' · ' + r.model } : null;
   }
@@ -153,17 +171,20 @@ async function responder(pregunta) {
     throw fail('unavailable', 'La IA de Kino (Kilo) no está disponible ahora. Prueba en unos minutos o configura una llave en Ajustes.');
   }
   if (motor === 'auto') {
+    let ultimo = null;
     for (let i = 0; i < PROV_KEYS.length; i++) {
       const p = PROV_KEYS[i];
       if (getStr(keyOf(p))) {
         try {
           const r = await viaProv(p);
           if (r) return r;
-        } catch (e) {}
+        } catch (e) { ultimo = e; }
       }
     }
     const k = await viaKilo();
     if (k) return k;
+    if (ultimo && ultimo.code === 'quota') throw ultimo;
+    if (ultimo && ultimo.code === 'badKey') throw ultimo;
     throw fail('unavailable', 'Sin motor disponible: pega una llave (Mistral, Groq u OpenRouter) en Ajustes ▸ SusejingIA, o espera si Kilo está saturado.');
   }
   // motor = proveedor concreto
@@ -172,7 +193,7 @@ async function responder(pregunta) {
     if (r) return r;
   } catch (e) {
     const k = await viaKilo();
-    if (k) return { text: k.text + '\n\n(Respuesto con Kilo: ' + PROVIDERS[motor].label + ' falló)', model: k.model };
+    if (k) return { text: k.text + '\n\n(Respaldado con Kilo: ' + PROVIDERS[motor].label + ' falló)', model: k.model };
     throw e;
   }
   const k2 = await viaKilo();
@@ -180,9 +201,109 @@ async function responder(pregunta) {
   throw fail('unavailable', 'No hay llave configurada para ' + PROVIDERS[motor].label + '. Ve a Ajustes ▸ SusejingIA.');
 }
 
+// ── Hub federado (puertas de protocolo de otros plugins) ──────────────────────
+// v0.2.0 — SusejingIA habla con las puertas públicas de los plugins de la casa:
+//   AniFeed  · puerta «emision»,   llamada «dia»   → qué se emite hoy (y a qué hora)
+//   AniFeed  · puerta «noticias»,  llamada «list»  → noticias de anime traducidas
+//   AniTrack · puerta «manga»,     llamada «whoami»→ qué cuenta tiene sesión
+// y con catálogos de OTROS autores (p. ej. ClaudIA) por la puerta «catalog».
+// Todas las llamadas viven detrás de guardas y topes: si un plugin no está
+// instalado o no contesta, el hub lo dice sin romperse.
+function puedeFederar() {
+  return !!(kino.plugins && typeof kino.plugins.callAll === 'function');
+}
+async function askAll(ns, llamada, args, ms) {
+  if (!puedeFederar()) return null;
+  try {
+    const r = await within(kino.plugins.callAll(ns, llamada, args || {}), ms || 7000);
+    return Array.isArray(r) ? r : null;
+  } catch (e) { return null; }
+}
+function entradaBuena(entries) {
+  for (let i = 0; i < (entries || []).length; i++) {
+    const e = entries[i];
+    if (e && e.ok && e.value !== undefined && e.value !== null) return e;
+  }
+  return null;
+}
+async function emisionDeHoy(dia) {
+  const e = entradaBuena(await askAll('anifeed', 'dia', { dia: typeof dia === 'number' ? dia : 0 }, 8000));
+  return e && Array.isArray(e.value) ? e.value : null;
+}
+async function noticiasDePuerta() {
+  const e = entradaBuena(await askAll('anifeedNoticias', 'list', {}, 9000));
+  return e && Array.isArray(e.value) ? e.value : null;
+}
+async function cuentaDeManga() {
+  const e = entradaBuena(await askAll('anitrack', 'whoami', {}, 5000));
+  return e ? e.value : null;
+}
+async function catalogoDeOtros(q) {
+  const e = entradaBuena(await askAll('otros', 'search', { q: q || 'one piece', type: 'series' }, 8000));
+  return e && Array.isArray(e.value) ? e.value : null;
+}
+function listaEmision(items) {
+  return (items || []).slice(0, 24).map((x) => {
+    return '• ' + String(x && x.title || '?') + (x && x.hora ? ' — ' + x.hora : '') + (x && x.episodio ? ' (' + x.episodio + ')' : '');
+  }).join('\n');
+}
+function listaNoticias(items) {
+  return (items || []).slice(0, 8).map((x, i) => {
+    const t = String(x && x.title || '?');
+    const cuerpo = x && x.texto ? ' — ' + String(x.texto).replace(/\s+/g, ' ').slice(0, 200) : '';
+    return (i + 1) + '. ' + t + cuerpo;
+  }).join('\n');
+}
+
 // ── UI ───────────────────────────────────────────────────────────────────────
 var twin = (es, en) => ({ text: es, textEn: en });
-var SEND = { event: 'send', ui: [{ show: 'typing' }], timeoutMs: 60000 };
+var SEND = { event: 'send', ui: [{ show: 'typing' }], timeoutMs: 30000 };
+
+var TABS = [
+  { key: 'inicio', icon: 'home', es: 'Inicio', en: 'Home' },
+  { key: 'chat', icon: 'magic', es: 'Chat', en: 'Chat' },
+  { key: 'hub', icon: 'tv', es: 'Mis plugins', en: 'My plugins' },
+  { key: 'ajustes', icon: 'settings', es: 'Ajustes', en: 'Settings' }
+];
+var TAB_KEYS = TABS.map((t) => t.key);
+
+// Ideas de una sola tarjeta; «hub» dice qué puerta alimentar antes de preguntar.
+var TIPS = {
+  hoy: {
+    icon: 'schedule', es: '¿Qué anime se estrena hoy?', en: 'What anime airs today?',
+    prompt: 'Según el calendario de emisión que te paso en los datos, resume en 4-6 líneas qué animes se emiten hoy y a qué horas, y destaca 1 o 2 que valgan la pena.',
+    hub: 'emision'
+  },
+  noche: {
+    icon: 'movie', es: 'Qué ver esta noche', en: 'What to watch tonight',
+    prompt: 'Sugiéreme 3 animes o series para ver esta noche. Para cada uno: título y una línea de por qué. Sin relleno.'
+  },
+  final: {
+    icon: 'help', es: 'Explícame un final', en: 'Explain an ending',
+    prompt: 'Explícame el final de «escribe aquí la serie o película»: qué pasó de verdad, qué pistas lo confirmaban y si dejó cabos sueltos.'
+  },
+  noticias: {
+    icon: 'notifications', es: 'Noticias de anime', en: 'Anime news',
+    prompt: 'Resume en 3 o 4 puntos, con una línea cada una, las noticias de anime que te paso en los datos. Si no hay datos, dilo sin inventar.',
+    hub: 'noticias'
+  }
+};
+var TIP_KEYS = ['hoy', 'noche', 'final', 'noticias'];
+
+// El ecosistema de la casa, con la verdad de qué puerta publica cada uno.
+var ECOSISTEMA = [
+  { nom: 'AniFeed', des: 'Noticias de anime y calendario de emisión.', puerta: 'puerta pública: emisión del día y noticias' },
+  { nom: 'AniTrack', des: 'Tus listas de AniList y MyAnimeList al día.', puerta: 'puerta pública: cuenta y progreso de manga' },
+  { nom: 'AniJing', des: 'Anime y donghua en 13 fuentes, con dique anti-tope.', puerta: 'consume la IA de SusejingIA' },
+  { nom: 'MangaTrack', des: 'Mangas en español, con vinculación a AniList.', puerta: 'consume la IA de SusejingIA' },
+  { nom: 'FlixTrack', des: 'Películas y series.', puerta: 'aún sin puerta pública' },
+  { nom: 'TubeKino', des: 'Videos de YouTube como canales.', puerta: 'aún sin puerta pública' },
+  { nom: 'Bilibili', des: 'Videos y bangumi de Bilibili.', puerta: 'aún sin puerta pública' },
+  { nom: 'Loop', des: 'Videos cortos de TikTok.', puerta: 'aún sin puerta pública' },
+  { nom: 'FaceTrack', des: 'Reels y videos de Facebook.', puerta: 'aún sin puerta pública' },
+  { nom: 'Kaleido', des: 'Temas para la app.', puerta: 'aún sin puerta pública' },
+  { nom: 'SusejingCloud', des: 'Tu nube casera dentro de Kino.', puerta: 'aún sin puerta pública' }
+];
 
 function group(key, es, en, children) {
   return {
@@ -217,23 +338,11 @@ function chatView(state, ctx) {
       type: 'Column', key: 'empty', padding: { x: 24, y: 40 }, children: [
         { type: 'Text', key: 'empty-h', style: 'h3', bold: true, ...twin('SusejingIA', 'SusejingIA') },
         { type: 'Text', key: 'empty-t', color: 'muted', padding: { y: 8 }, ...twin(
-          'Tu asistente de IA. Motor actual: ' + (motorOf() === 'auto' ? 'Automático' : motorOf()) + '. Toca el botón de abajo para configurar tus llaves y tu motor.',
-          'Your AI assistant. Current engine: ' + (motorOf() === 'auto' ? 'Automatic' : motorOf()) + '. Tap the button below to set your keys and engine.'
+          'Tu asistente de IA. Escribe desde Inicio, o toca una sugerencia. Motor actual: ' + motorLabel() + '.',
+          'Your AI assistant. Write from Home, or tap a suggestion. Current engine: ' + motorLabel() + '.'
         ) },
-        { type: 'ElevatedButton', key: 'empty-go', labelText: 'Configurar llaves y motor', labelTextEn: 'Set keys and engine', onPressed: { event: 'tab', arg: 'ajustes' } }
+        { type: 'ElevatedButton', key: 'empty-go', labelText: 'Ir a Inicio', labelTextEn: 'Go to Home', onPressed: { event: 'tab', arg: 'inicio' } }
       ]
-    });
-  } else {
-    children.push({
-      type: 'Card', key: 'cfg-go', flush: true,
-      onTap: { event: 'tab', arg: 'ajustes' },
-      children: [{
-        type: 'Row', key: 'cfg-go-r', padding: { x: 12, y: 10 }, gap: 8,
-        children: [
-          { type: 'Icon', name: 'settings', color: 'muted' },
-          { type: 'Text', text: 'Configurar llaves y motor', textEn: 'Set keys and engine', style: 'caption', color: 'muted' }
-        ]
-      }]
     });
   }
   msgs.forEach((m, i) => children.push(bubble(m, i)));
@@ -243,13 +352,123 @@ function chatView(state, ctx) {
       {
         type: 'Form', key: 'input-form', onSubmitted: 'send', padding: { x: 8, y: 8 }, children: [
           { type: 'Row', key: 'input-row', gap: 8, crossAxisAlignment: 'center', children: [
-            { type: 'TextField', key: 'msg', flex: 1, maxLength: 2000, value: String((state.inputs && state.inputs.msg) || ''), hintText: 'Escribe un mensaje', hintEn: 'Type a message', onChanged: 'msgTxt' },
+            { type: 'TextField', key: 'msg', flex: 1, maxLength: 2000, value: String((state.inputs && state.inputs.msg) || ''), hintText: 'Escribe un mensaje', hintTextEn: 'Type a message', onChanged: 'msgTxt' },
             { type: 'ElevatedButton', key: 'send-btn', icon: 'send', submit: true, labelText: 'Enviar', labelTextEn: 'Send' }
           ] }
         ]
       }
     ]
   };
+}
+
+function pedirHomeCard(ctx) {
+  // El banner «Agrega a la pantalla de inicio» solo en teléfonos (go.addShortcut
+  // es apiVersion 35, aditivo: un Kino viejo lo ignora sin romper nada) y solo
+  // hasta que la persona contesta una vez.
+  if (ctx && ctx.device === 'tv') return false;
+  return !getStr(K_HOMEASKED);
+}
+
+function inicioView(state, ctx) {
+  const conv = loadConv();
+  const nUser = (conv.messages || []).filter((m) => m.role === 'user').length;
+  const children = [];
+  children.push({ type: 'Row', key: 'in-head', crossAxisAlignment: 'center', gap: 8, padding: { x: 12, y: 4 }, children: [
+    { type: 'Button', variant: 'secondary', key: 'in-motor', labelText: motorLabel() + ' ▾', labelTextEn: motorLabel() + ' ▾', onPressed: { ui: [{ open: 'in-motor-menu' }] } },
+    { type: 'PopupMenuButton', key: 'in-motor-menu', anchor: 'in-motor', items: [
+      { label: 'Automático', labelEn: 'Automatic', icon: 'bolt', onTap: { event: 'setMotor', arg: 'auto' } },
+      { label: 'Solo Kilo (IA de Kino)', labelEn: 'Kilo only (Kino AI)', icon: 'magic', onTap: { event: 'setMotor', arg: 'kilo' } }
+    ].concat(PROV_KEYS.map((p) => ({ label: 'Solo ' + PROVIDERS[p].label, labelEn: 'Only ' + PROVIDERS[p].label, icon: 'settings', onTap: { event: 'setMotor', arg: p } }))) },
+    { type: 'Spacer', key: 'in-sp', flex: 1 },
+    nUser ? { type: 'IconButton', key: 'in-chat', icon: 'magic', labelText: 'Conversación', labelTextEn: 'Conversation', onPressed: { event: 'tab', arg: 'chat' } } : null
+  ].filter(Boolean) });
+  if (pedirHomeCard(ctx)) {
+    children.push({ type: 'Card', key: 'home-pin', variant: 'outlined', padding: 12, children: [{ type: 'Column', key: 'home-pin-c', gap: 8, children: [
+      { type: 'Text', key: 'home-pin-h', style: 'p', bold: true, ...twin('Agrega SusejingIA a tu pantalla de inicio', 'Add SusejingIA to your home screen') },
+      { type: 'Text', key: 'home-pin-s', style: 'caption', color: 'muted', ...twin('Ábrela de un toque, sin buscarla en Kino.', 'Open it with one tap, without looking for it in Kino.') },
+      { type: 'Row', key: 'home-pin-b', fill: true, mainAxisAlignment: 'end', gap: 8, children: [
+        { type: 'TextButton', key: 'home-pin-no', labelText: 'Ahora no', labelTextEn: 'Not now', onPressed: { event: 'homeNo' } },
+        { type: 'Button', variant: 'primary', key: 'home-pin-yes', icon: 'add', labelText: 'Agregar', labelTextEn: 'Add', onPressed: { event: 'homeYes' } }
+      ] }
+    ] }] });
+  }
+  children.push({ type: 'Text', key: 'in-h', style: 'h3', bold: true, padding: { x: 16, y: 8 }, ...twin('¿En qué te ayudo hoy?', 'How can I help you today?') });
+  children.push({
+    type: 'Form', key: 'home-form', onSubmitted: 'homeSend', padding: { x: 8, y: 4 }, children: [
+      { type: 'Row', key: 'home-in-row', gap: 8, crossAxisAlignment: 'center', children: [
+        { type: 'TextField', key: 'homeMsg', flex: 1, maxLength: 2000, kind: 'search', value: String((state.inputs && state.inputs.homeMsg) || ''), hintText: 'Escribe tu pregunta', hintTextEn: 'Ask anything', onChanged: 'homeTxt' },
+        { type: 'ElevatedButton', key: 'home-send', icon: 'send', submit: true, labelText: 'Enviar', labelTextEn: 'Send' }
+      ] }
+    ]
+  });
+  children.push({ type: 'Row', key: 'in-chips-t', padding: { x: 16, y: 4 }, children: [
+    { type: 'Text', key: 'in-chips-l', style: 'h5', bold: true, ...twin('Sugerencias para ti', 'Suggested for you') }
+  ] });
+  children.push({ type: 'GridView', key: 'in-tips', columns: 2, gap: 8, padding: { x: 12, y: 4 }, children: TIP_KEYS.map((id) => {
+    const t = TIPS[id];
+    return { type: 'Card', key: 'tip-' + id, variant: 'filled', radius: 'large', padding: 12, onTap: { event: 'tip', arg: id, ui: [{ show: 'typing' }], timeoutMs: 30000 }, children: [
+      { type: 'Column', key: 'tip-c-' + id, gap: 8, children: [
+        { type: 'Icon', key: 'tip-i-' + id, name: t.icon },
+        { type: 'Text', key: 'tip-t-' + id, style: 'p', bold: true, maxLines: 2, ...twin(t.es, t.en) }
+      ] }
+    ] };
+  }) });
+  if (nUser) {
+    children.push({ type: 'Card', key: 'in-continuar', variant: 'outlined', padding: 12, onTap: { event: 'tab', arg: 'chat' }, children: [
+      { type: 'Row', key: 'in-cont-r', gap: 8, crossAxisAlignment: 'center', children: [
+        { type: 'Icon', key: 'in-cont-i', name: 'arrow_forward', color: 'muted' },
+        { type: 'Text', key: 'in-cont-t', style: 'caption', color: 'muted', ...twin('Continuar la conversación (' + nUser + ' mensajes tuyos)', 'Continue the conversation (' + nUser + ' of your messages)') }
+      ] }
+    ] });
+  }
+  return { type: 'SingleChildScrollView', key: 'inicio-scroll', children: [{ type: 'Column', key: 'inicio-col', children }] };
+}
+
+function conectorCard(key, nom, des, botonEs, botonEn, evento, estado) {
+  const kids = [
+    { type: 'Text', key: key + '-n', style: 'p', bold: true, ...twin(nom, nom) },
+    { type: 'Text', key: key + '-d', style: 'caption', color: 'muted', ...twin(des, des) }
+  ];
+  if (estado) {
+    kids.push({ type: 'Text', key: key + '-e', style: 'caption', padding: { y: 4 }, ...twin(estado, estado) });
+  }
+  kids.push({ type: 'Button', variant: 'secondary', key: key + '-b', labelText: botonEs, labelTextEn: botonEn, onPressed: { event: evento, ui: [{ show: 'typing' }], timeoutMs: 30000 } });
+  return { type: 'Card', key: key, variant: 'outlined', padding: 12, children: [{ type: 'Column', key: key + '-c', gap: 8, children: kids }] };
+}
+
+function hubView(state, ctx) {
+  const hub = (state && state.hub) || {};
+  const children = [];
+  children.push({ type: 'Text', key: 'hub-h', style: 'h3', bold: true, padding: { x: 16, y: 8 }, ...twin('Conectados con SusejingIA', 'Connected to SusejingIA') });
+  if (!puedeFederar()) {
+    children.push({ type: 'Text', key: 'hub-viejo', style: 'caption', color: 'muted', padding: { x: 16, y: 4 }, ...twin(
+      'Este Kino aún no tiene federación de plugins (apiVersion 31): los conectores brillarán cuando actualices la app.',
+      'This Kino has no plugin federation yet (apiVersion 31): the connectors light up once you update the app.'
+    ) });
+  }
+  children.push(conectorCard('hub-emision', 'AniFeed · Anime de hoy',
+    'El calendario de AniList por día, por la puerta «emisión».',
+    'Resumen del anime de hoy', 'Today anime rundown', 'hubEmision', hub.emision));
+  children.push(conectorCard('hub-noticias', 'AniFeed · Noticias',
+    'Noticias de anime traducidas, por la puerta «noticias».',
+    'Resumen de noticias', 'News rundown', 'hubNoticias', hub.noticias));
+  children.push(conectorCard('hub-quien', 'AniTrack · Tu cuenta',
+    'Qué cuenta de AniList/MAL tiene sesión, por la puerta «manga».',
+    '¿Quién soy?', 'Who am I?', 'hubQuien', hub.quien));
+  children.push(conectorCard('hub-otros', 'Otros autores',
+    'Catálogos de plugins de otras casas (p. ej. ClaudIA), por la puerta «catálogo».',
+    'Probar conexión', 'Test connection', 'hubOtros', hub.otros));
+  children.push({ type: 'Text', key: 'eco-h', style: 'h3', bold: true, padding: { x: 16, y: 12 }, ...twin('El ecosistema de Susejing', "Susejing's ecosystem") });
+  ECOSISTEMA.forEach((p) => {
+    children.push({ type: 'Card', key: 'eco-' + p.nom, variant: 'outlined', padding: 12, children: [
+      { type: 'Column', key: 'eco-c-' + p.nom, gap: 4, children: [
+        { type: 'Text', key: 'eco-n-' + p.nom, style: 'p', bold: true, ...twin(p.nom, p.nom) },
+        { type: 'Text', key: 'eco-d-' + p.nom, style: 'caption', ...twin(p.des, p.des) },
+        { type: 'Text', key: 'eco-p-' + p.nom, style: 'caption', color: 'muted', ...twin(p.puerta, p.puerta) }
+      ] }
+    ] });
+  });
+  return { type: 'SingleChildScrollView', key: 'hub-scroll', children: [{ type: 'Column', key: 'hub-col', children }] };
 }
 
 function settingsView(state, ctx) {
@@ -263,9 +482,9 @@ function settingsView(state, ctx) {
   PROV_KEYS.forEach((p) => {
     const tiene = !!getStr(keyOf(p));
     children.push(group('g-' + p, PROVIDERS[p].label + (tiene ? ' ✓ llave guardada' : ' · sin llave'), PROVIDERS[p].labelEn + (tiene ? ' ✓ key saved' : ' · no key'), [
-      { type: 'TextField', key: 'key-' + p, maxLength: 300, hintText: 'API key de ' + PROVIDERS[p].label, hintEn: PROVIDERS[p].label + ' API key', onChanged: 'kt-' + p },
+      { type: 'TextField', key: 'key-' + p, maxLength: 300, hintText: 'API key de ' + PROVIDERS[p].label, hintTextEn: PROVIDERS[p].label + ' API key', onChanged: 'kt-' + p },
       { type: 'ElevatedButton', key: 'save-' + p, labelText: 'Guardar llave', labelTextEn: 'Save key', onPressed: { event: 'saveKey', arg: p } },
-      { type: 'TextField', key: 'model-' + p, maxLength: 120, hintText: 'Modelo (por defecto: ' + (getStr(modelKeyOf(p)) || PROVIDERS[p].model) + ')', hintEn: 'Model (default: ' + (getStr(modelKeyOf(p)) || PROVIDERS[p].model) + ')', onChanged: 'mt-' + p },
+      { type: 'TextField', key: 'model-' + p, maxLength: 120, hintText: 'Modelo (por defecto: ' + (getStr(modelKeyOf(p)) || PROVIDERS[p].model) + ')', hintTextEn: 'Model (default: ' + (getStr(modelKeyOf(p)) || PROVIDERS[p].model) + ')', onChanged: 'mt-' + p },
       { type: 'ElevatedButton', key: 'savem-' + p, labelText: 'Guardar modelo', labelTextEn: 'Save model', onPressed: { event: 'saveModel', arg: p } },
       { type: 'Text', key: 'hint-' + p, style: 'caption', color: 'muted', padding: { x: 4 }, ...twin(PROVIDERS[p].keyHint, PROVIDERS[p].keyHint) }
     ]));
@@ -283,15 +502,21 @@ function settingsView(state, ctx) {
 
 function screen({ state = {}, route, ...ctx } = {}) {
   const name = route && route.name || 'main';
-  const tab = state.tab === 'ajustes' ? 'ajustes' : 'chat';
-  const body = name === 'ajustes' || tab === 'ajustes' ? settingsView(state, ctx) : chatView(state, ctx);
+  let tab = TAB_KEYS.indexOf(state.tab) >= 0 ? state.tab : 'inicio';
+  if (name === 'ajustes') tab = 'ajustes';
+  const body = tab === 'ajustes' ? settingsView(state, ctx) : tab === 'chat' ? chatView(state, ctx) : tab === 'hub' ? hubView(state, ctx) : inicioView(state, ctx);
   return {
     type: 'Scaffold', key: 'root',
     appBar: {
-      type: 'AppBar', key: 'bar-sia', title: 'SusejingIA',
-      actions: [{ type: 'IconButton', key: 'tab', icon: tab === 'chat' ? 'settings' : 'chat', labelText: tab === 'chat' ? 'Ajustes' : 'Chat', labelTextEn: tab === 'chat' ? 'Settings' : 'Chat', onPressed: { event: 'tab', arg: tab === 'chat' ? 'ajustes' : 'chat' } }]
+      type: 'AppBar', key: 'bar-sia', title: 'SusejingIA'
     },
-    body
+    body,
+    bottomNavigationBar: {
+      type: 'NavigationBar', key: 'nav',
+      items: TABS.map((t) => ({ key: t.key, icon: t.icon, label: t.es, labelEn: t.en })),
+      value: tab,
+      onChanged: 'tabNav'
+    }
   };
 }
 
@@ -309,7 +534,11 @@ function screenEvent({ name, value, arg, state = {}, ...ctx } = {}) {
   }
   switch (name) {
     case 'tab':
-      state.tab = v === 'ajustes' ? 'ajustes' : 'chat';
+    case 'tabNav':
+      state.tab = TAB_KEYS.indexOf(String(v)) >= 0 ? String(v) : 'inicio';
+      return { state };
+    case 'homeTxt':
+      state.inputs = Object.assign({}, state.inputs || {}, { homeMsg: String(v == null ? '' : v) });
       return { state };
     case 'msgTxt':
       state.inputs = Object.assign({}, state.inputs || {}, { msg: String(v == null ? '' : v) });
@@ -348,12 +577,41 @@ function screenEvent({ name, value, arg, state = {}, ...ctx } = {}) {
       saveConv({ messages: [] });
       state.tab = 'chat';
       return { state };
+    case 'homeNo':
+      setStr(K_HOMEASKED, '1');
+      return { state };
+    case 'homeYes':
+      // «Agregar a la pantalla de inicio»: Android pide su propia confirmación;
+      // un Kino sin apiVersion 35 suelta el go sin romper nada.
+      setStr(K_HOMEASKED, '1');
+      if (typeof kino.log === 'function') kino.log('sia: pedido addShortcut a la pantalla de inicio');
+      return { state, go: { addShortcut: true } };
+    case 'homeSend': {
+      const texto = String(v != null && typeof v === 'string' && v ? v : (state.inputs && state.inputs.homeMsg) || '').trim();
+      if (!texto) return { state };
+      if (state.inputs) state.inputs = { ...state.inputs, homeMsg: '' };
+      state.tab = 'chat';
+      return doSend(state, texto, null);
+    }
     case 'send': {
       const texto = String(v != null && typeof v === 'string' && v ? v : (state.inputs && state.inputs.msg) || '').trim();
       if (!texto) return { state };
       if (state.inputs) state.inputs = { ...state.inputs, msg: '' };
-      return doSend(state, texto);
+      return doSend(state, texto, null);
     }
+    case 'tip': {
+      const id = String(v || '');
+      if (!TIPS[id]) return { state };
+      return runTip(state, id);
+    }
+    case 'hubEmision':
+      return runTip(state, 'hoy');
+    case 'hubNoticias':
+      return runTip(state, 'noticias');
+    case 'hubQuien':
+      return hubQuien(state, puedeFederar());
+    case 'hubOtros':
+      return hubOtros(state, puedeFederar());
     case 'back':
       return { state, route: { pop: true } };
     default:
@@ -361,13 +619,71 @@ function screenEvent({ name, value, arg, state = {}, ...ctx } = {}) {
   }
 }
 
-async function doSend(state, texto) {
+async function hubQuien(state, federado) {
+  let txt;
+  if (!federado) {
+    txt = 'Este Kino aún no tiene federación de plugins.';
+  } else {
+    const quien = await cuentaDeManga();
+    if (!quien) txt = 'AniTrack no contestó la puerta «manga». ¿Lo tienes instalado y con sesión iniciada?';
+    else if (quien.found) txt = 'Sesión activa: ' + (quien.anilist ? 'AniList ' + quien.anilist : '') + (quien.mal ? (quien.anilist ? ' · ' : '') + 'MyAnimeList ' + quien.mal : '') + (quien.anilist || quien.mal ? '' : 'cuenta sin nombre');
+    else txt = 'AniTrack contestó: todavía sin sesión en AniList ni MyAnimeList.';
+  }
+  if (typeof kino.log === 'function') kino.log('sia: hub anitrack whoami ->', String(txt).slice(0, 80));
+  state.tab = 'hub';
+  state.hub = Object.assign({}, state.hub || {}, { quien: txt });
+  return { state };
+}
+
+async function hubOtros(state, federado) {
+  let txt;
+  if (!federado) {
+    txt = 'Este Kino aún no tiene federación de plugins.';
+  } else {
+    const lista = await catalogoDeOtros('one piece');
+    if (lista && lista.length) {
+      const primeros = lista.slice(0, 3).map((x) => String(x && x.title || '?')).join(', ');
+      txt = 'Conexión lograda: el catálogo de otros autores devolvió ' + lista.length + ' títulos («' + primeros + '»…).';
+    } else {
+      txt = 'Ningún catálogo de otros autores contestó. ¿Tienes instalado algún plugin de catálogo (p. ej. ClaudIA)?';
+    }
+  }
+  if (typeof kino.log === 'function') kino.log('sia: hub otros catalogo ->', String(txt).slice(0, 80));
+  state.tab = 'hub';
+  state.hub = Object.assign({}, state.hub || {}, { otros: txt });
+  return { state };
+}
+
+// Una tarjeta de sugerencia: si lleva «hub», primero se alimenta de la puerta
+// del plugin correspondiente y el dato viaja como contexto de la IA.
+async function runTip(state, id) {
+  const t = TIPS[id];
+  state.tab = 'chat';
+  state.inputs = Object.assign({}, state.inputs || {}, { msg: '', homeMsg: '' });
+  let contexto = null;
+  if (t.hub === 'emision') {
+    const items = await emisionDeHoy(0);
+    contexto = items && items.length
+      ? 'Calendario de emisión de HOY (AniFeed, horas locales del aparato):\n' + listaEmision(items)
+      : 'El calendario de AniFeed no contestó esta vez (puede que el plugin no esté instalado, o esté saturado). Dilo con honestidad.';
+    if (typeof kino.log === 'function') kino.log('sia: puerta emision ->', items && items.length ? items.length + ' titulos' : 'sin respuesta');
+  } else if (t.hub === 'noticias') {
+    const items = await noticiasDePuerta();
+    contexto = items && items.length
+      ? 'Noticias de anime recientes (AniFeed):\n' + listaNoticias(items)
+      : 'La puerta de noticias de AniFeed no contestó esta vez. Dilo con honestidad.';
+    if (typeof kino.log === 'function') kino.log('sia: puerta noticias ->', items && items.length ? items.length + ' noticias' : 'sin respuesta');
+  }
+  return doSend(state, t.prompt, contexto);
+}
+
+async function doSend(state, texto, contexto) {
   const conv = loadConv();
   conv.messages = (conv.messages || []).concat([{ role: 'user', text: texto, at: Date.now() }]);
   saveConv(conv);
   let resp;
   try {
-    resp = await responder(texto);
+    resp = await responder(texto, contexto);
     conv.messages.push({ role: 'bot', text: resp.text, model: resp.model, at: Date.now() });
   } catch (e) {
     conv.messages.push({ role: 'bot', text: '⚠️ ' + String(e && e.message || e), at: Date.now() });
