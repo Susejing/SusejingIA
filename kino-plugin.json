@@ -1,7 +1,7 @@
 {
   "id": "susejingia",
   "name": "SusejingIA",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "apiVersion": 33,
   "entry": "plugin.js",
   "icon": "icon.png",
@@ -91,7 +91,7 @@
   },
   "signature": {
     "authorKey": "be399eb52081ebfee672d8dc768ee2ddb3c141a0fd55f8238c8c2290add57e7a",
-    "value": "69bff21c8dcabb6a254d1a4da5ae084b64d9c83d61c7aac5ff0ecb72adf052941973eda134013c86bcc44c28e9988db8c5a2c77a06f20c397f2d7dac865e2302"
+    "value": "becbd4a188f65d784e2fa5184324455891ac7ac2df96a551b1d40eef76df5ca783eb041da232cd492dd141425333d5f8e405f462bb9fc1c059c2ac726ed98f00"
   },
   "consumes": {
     "anifeed": {
@@ -122,5 +122,15 @@
         "search"
       ]
     }
-  }
+  },
+  "recommends": [
+    "Susejing/AniJing",
+    "Susejing/kino-mangatrack",
+    "Susejing/kino-anitrack",
+    "Susejing/kino-anifeed",
+    "Susejing/kino-flixtrack",
+    "Susejing/Tubekino",
+    "Susejing/Bilibili",
+    "Susejing/Loop"
+  ]
 }

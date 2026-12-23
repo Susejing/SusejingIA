@@ -1,11 +1,12 @@
-// SusejingIA 0.2.0 — «El centro del ecosistema»
+// SusejingIA 0.2.1 — «Recomiéndame y llévame»
 // Asistente de IA para Kino y hub de conexión con los plugins de Susejing:
-// AniFeed (emisión del día y noticias), AniTrack (cuenta) y, por federación,
-// catálogos de otros autores (p. ej. ClaudIA). Motores: Kilo (IA de Kino) o tu
-// propia llave de Mistral, Groq u OpenRouter. La llave la guarda cada usuario
-// en su aparato; nunca va incluida en el plugin.
+// AniFeed (emisión del día y noticias), AniTrack (cuenta), recomendaciones que
+// llevan a MangaTrack/AniJing por la búsqueda global de Kino, catálogos de otros
+// autores (p. ej. ClaudIA) e instalación de lo que falte del ecosistema.
+// Motores: Kilo (IA de Kino) o tu propia llave de Mistral, Groq u OpenRouter.
+// La llave la guarda cada usuario en su aparato; nunca va incluida en el plugin.
 
-var VERSION = '0.2.0';
+var VERSION = '0.2.1';
 
 // ── Proveedores (API estilo OpenAI) ──────────────────────────────────────────
 var PROVIDERS = {
@@ -278,6 +279,16 @@ var TIPS = {
     icon: 'movie', es: 'Qué ver esta noche', en: 'What to watch tonight',
     prompt: 'Sugiéreme 3 animes o series para ver esta noche. Para cada uno: título y una línea de por qué. Sin relleno.'
   },
+  manga: {
+    icon: 'bookmark', es: 'Recomiéndame un manga', en: 'Recommend me a manga',
+    prompt: 'Recomiéndame 3 mangas que valgan la pena leer hoy.',
+    reco: 'manga'
+  },
+  anime: {
+    icon: 'tv', es: 'Recomiéndame un anime', en: 'Recommend me an anime',
+    prompt: 'Recomiéndame 3 animes que valgan la pena ver hoy.',
+    reco: 'anime'
+  },
   final: {
     icon: 'help', es: 'Explícame un final', en: 'Explain an ending',
     prompt: 'Explícame el final de «escribe aquí la serie o película»: qué pasó de verdad, qué pistas lo confirmaban y si dejó cabos sueltos.'
@@ -288,18 +299,20 @@ var TIPS = {
     hub: 'noticias'
   }
 };
-var TIP_KEYS = ['hoy', 'noche', 'final', 'noticias'];
+var TIP_KEYS = ['hoy', 'noche', 'manga', 'anime', 'final', 'noticias'];
 
-// El ecosistema de la casa, con la verdad de qué puerta publica cada uno.
+// El ecosistema de la casa: qué puerta publica cada uno y en qué repo vive
+// (los 8 del manifiesto «recommends» muestran estado Instalado ✓ en el hub;
+// un Kino de 0.9.81 para acá pasa «installed» en el contexto de la pantalla).
 var ECOSISTEMA = [
-  { nom: 'AniFeed', des: 'Noticias de anime y calendario de emisión.', puerta: 'puerta pública: emisión del día y noticias' },
-  { nom: 'AniTrack', des: 'Tus listas de AniList y MyAnimeList al día.', puerta: 'puerta pública: cuenta y progreso de manga' },
-  { nom: 'AniJing', des: 'Anime y donghua en 13 fuentes, con dique anti-tope.', puerta: 'consume la IA de SusejingIA' },
-  { nom: 'MangaTrack', des: 'Mangas en español, con vinculación a AniList.', puerta: 'consume la IA de SusejingIA' },
-  { nom: 'FlixTrack', des: 'Películas y series.', puerta: 'aún sin puerta pública' },
-  { nom: 'TubeKino', des: 'Videos de YouTube como canales.', puerta: 'aún sin puerta pública' },
-  { nom: 'Bilibili', des: 'Videos y bangumi de Bilibili.', puerta: 'aún sin puerta pública' },
-  { nom: 'Loop', des: 'Videos cortos de TikTok.', puerta: 'aún sin puerta pública' },
+  { nom: 'AniFeed', des: 'Noticias de anime y calendario de emisión.', puerta: 'puerta pública: emisión del día y noticias', repo: 'Susejing/kino-anifeed' },
+  { nom: 'AniTrack', des: 'Tus listas de AniList y MyAnimeList al día.', puerta: 'puerta pública: cuenta y progreso de manga', repo: 'Susejing/kino-anitrack' },
+  { nom: 'AniJing', des: 'Anime y donghua en 13 fuentes, con dique anti-tope.', puerta: 'consume la IA de SusejingIA · Inicio ▸ «Recomiéndame un anime» te lleva aquí', repo: 'Susejing/AniJing' },
+  { nom: 'MangaTrack', des: 'Mangas en español, con vinculación a AniList.', puerta: 'consume la IA de SusejingIA · Inicio ▸ «Recomiéndame un manga» te lleva aquí', repo: 'Susejing/kino-mangatrack' },
+  { nom: 'FlixTrack', des: 'Películas y series.', puerta: 'aún sin puerta pública', repo: 'Susejing/kino-flixtrack' },
+  { nom: 'TubeKino', des: 'Videos de YouTube como canales.', puerta: 'aún sin puerta pública', repo: 'Susejing/Tubekino' },
+  { nom: 'Bilibili', des: 'Videos y bangumi de Bilibili.', puerta: 'aún sin puerta pública', repo: 'Susejing/Bilibili' },
+  { nom: 'Loop', des: 'Videos cortos de TikTok.', puerta: 'aún sin puerta pública', repo: 'Susejing/Loop' },
   { nom: 'FaceTrack', des: 'Reels y videos de Facebook.', puerta: 'aún sin puerta pública' },
   { nom: 'Kaleido', des: 'Temas para la app.', puerta: 'aún sin puerta pública' },
   { nom: 'SusejingCloud', des: 'Tu nube casera dentro de Kino.', puerta: 'aún sin puerta pública' }
@@ -346,6 +359,20 @@ function chatView(state, ctx) {
     });
   }
   msgs.forEach((m, i) => children.push(bubble(m, i)));
+  // La tarjeta de recomendaciones: cada título abre la búsqueda GLOBAL de Kino
+  // (go.search con scope «all»), donde MangaTrack, AniJing y todos los plugins
+  // instalados del ecosistema sirven el resultado. Es el puente SIA → plugins.
+  const reco = state && state.reco;
+  if (reco && Array.isArray(reco.titulos) && reco.titulos.length) {
+    const destino = reco.tipo === 'manga' ? 'MangaTrack' : 'AniJing';
+    children.push({ type: 'Card', key: 'reco-card', variant: 'outlined', padding: 12, children: [{ type: 'Column', key: 'reco-c', gap: 8, children: [
+      { type: 'Text', key: 'reco-h', style: 'p', bold: true, ...twin('Llévame a «' + destino + '»', 'Take me to «' + destino + '»') },
+      { type: 'Text', key: 'reco-t', style: 'caption', color: 'muted', ...twin(
+        'Toca un título: Kino lo busca entre todos tus plugins instalados (' + destino + ' primero si lo tiene).',
+        'Tap a title: Kino searches it across all your installed plugins (' + destino + ' first when it has it).'
+      ) }
+    ].concat(reco.titulos.map((t, i) => ({ type: 'Button', variant: 'secondary', key: 'reco-b-' + i, icon: 'search', labelText: String(t).slice(0, 60), labelTextEn: String(t).slice(0, 60), onPressed: { event: 'buscar', arg: String(t).slice(0, 120) } }))) }] });
+  }
   return {
     type: 'Column', key: 'chat-col', children: [
       { type: 'ListView', key: 'msgs', flex: 1, stickToBottom: true, items: children },
@@ -459,13 +486,23 @@ function hubView(state, ctx) {
     'Catálogos de plugins de otras casas (p. ej. ClaudIA), por la puerta «catálogo».',
     'Probar conexión', 'Test connection', 'hubOtros', hub.otros));
   children.push({ type: 'Text', key: 'eco-h', style: 'h3', bold: true, padding: { x: 16, y: 12 }, ...twin('El ecosistema de Susejing', "Susejing's ecosystem") });
+  // «installed» llega en el contexto cuando el repo está en el manifiesto
+  // «recommends» (Kino 0.9.81+): Instalado ✓ o el botón que abre la hoja de
+  // instalación de Kino. Sin la información, la tarjeta queda informativa.
+  const inst = (ctx && ctx.installed) || {};
   ECOSISTEMA.forEach((p) => {
+    const cola = [];
+    if (p.repo && inst[p.repo] === true) {
+      cola.push({ type: 'Text', key: 'eco-ok-' + p.nom, style: 'caption', ...twin('Instalado ✓', 'Installed ✓') });
+    } else if (p.repo && inst[p.repo] === false) {
+      cola.push({ type: 'Button', variant: 'secondary', key: 'eco-inst-' + p.nom, icon: 'add', labelText: 'Instalar', labelTextEn: 'Install', onPressed: { event: 'instalar', arg: p.repo } });
+    }
     children.push({ type: 'Card', key: 'eco-' + p.nom, variant: 'outlined', padding: 12, children: [
       { type: 'Column', key: 'eco-c-' + p.nom, gap: 4, children: [
         { type: 'Text', key: 'eco-n-' + p.nom, style: 'p', bold: true, ...twin(p.nom, p.nom) },
         { type: 'Text', key: 'eco-d-' + p.nom, style: 'caption', ...twin(p.des, p.des) },
         { type: 'Text', key: 'eco-p-' + p.nom, style: 'caption', color: 'muted', ...twin(p.puerta, p.puerta) }
-      ] }
+      ].concat(cola) }
     ] });
   });
   return { type: 'SingleChildScrollView', key: 'hub-scroll', children: [{ type: 'Column', key: 'hub-col', children }] };
@@ -586,6 +623,23 @@ function screenEvent({ name, value, arg, state = {}, ...ctx } = {}) {
       setStr(K_HOMEASKED, '1');
       if (typeof kino.log === 'function') kino.log('sia: pedido addShortcut a la pantalla de inicio');
       return { state, go: { addShortcut: true } };
+    case 'buscar': {
+      // Un título de la tarjeta de recomendaciones: búsqueda GLOBAL de Kino
+      // (scope «all», apiVersion 17): la abren MangaTrack, AniJing y todos los
+      // plugins instalados que sirvan ese título.
+      const q = String(v || '').trim();
+      if (!q) return { state };
+      if (typeof kino.log === 'function') kino.log('sia: buscar titulo en Kino ->', q.slice(0, 80));
+      return { state, go: { search: { q: q.slice(0, 200), scope: 'all' } } };
+    }
+    case 'instalar': {
+      // La hoja de instalación de Kino para un plugin del ecosistema (solo
+      // repos planos owner/name del manifiesto «recommends»).
+      const repo = String(v || '').trim();
+      if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) return { state };
+      if (typeof kino.log === 'function') kino.log('sia: hoja de instalacion ->', repo);
+      return { state, go: { installPlugin: { repo: repo } } };
+    }
     case 'homeSend': {
       const texto = String(v != null && typeof v === 'string' && v ? v : (state.inputs && state.inputs.homeMsg) || '').trim();
       if (!texto) return { state };
@@ -660,6 +714,7 @@ async function runTip(state, id) {
   const t = TIPS[id];
   state.tab = 'chat';
   state.inputs = Object.assign({}, state.inputs || {}, { msg: '', homeMsg: '' });
+  if (t.reco) return askReco(state, t.reco);
   let contexto = null;
   if (t.hub === 'emision') {
     const items = await emisionDeHoy(0);
@@ -675,6 +730,52 @@ async function runTip(state, id) {
     if (typeof kino.log === 'function') kino.log('sia: puerta noticias ->', items && items.length ? items.length + ' noticias' : 'sin respuesta');
   }
   return doSend(state, t.prompt, contexto);
+}
+
+// Recomendaciones con destino: la IA nombra 3 títulos reales y la tarjeta del
+// chat los convierte en botones que abren la búsqueda GLOBAL de Kino (todas las
+// fuentes: MangaTrack, AniJing, etc.). Si el JSON no llega, relevo en texto plano.
+async function askReco(state, tipo) {
+  const esManga = tipo === 'manga';
+  state.tab = 'chat';
+  state.inputs = Object.assign({}, state.inputs || {}, { msg: '', homeMsg: '' });
+  let titulos = null;
+  try {
+    const j = await proto_ai_askJson({
+      prompt: esManga
+        ? 'Recomiéndame 3 mangas que valgan la pena leer hoy, variados (un clásico, uno en curso, una joya escondida).'
+        : 'Recomiéndame 3 animes que valgan la pena ver hoy, variados (un clásico, uno en curso, una joya escondida).',
+      system: 'Devuelve EXCLUSIVAMENTE JSON válido {"titulos": ["...", "...", "..."]} con 3 títulos reales de ' + (esManga ? 'mangas' : 'animes') + '. Sin numeración, sin comillas dentro de cada título, sin explicaciones.'
+    });
+    const o = JSON.parse(j.json);
+    if (o && Array.isArray(o.titulos)) {
+      titulos = o.titulos.map((x) => String(x || '').replace(/^["'\s]+|["'\s]+$/g, '')).filter((x) => x && x.length <= 80).slice(0, 3);
+    }
+  } catch (e) { titulos = null; }
+  if (!titulos || !titulos.length) {
+    try {
+      const r = await responder(esManga
+        ? 'Recomiéndame 3 mangas: SOLO los títulos, uno por línea, sin numeración ni explicaciones.'
+        : 'Recomiéndame 3 animes: SOLO los títulos, uno por línea, sin numeración ni explicaciones.');
+      titulos = String(r.text).split('\n').map((l) => l.replace(/^[-•*\d.)\s]+/, '').replace(/^["'\s]+|["'\s]+$/g, '').trim()).filter((l) => l && l.length >= 2 && l.length <= 80).slice(0, 3);
+    } catch (e) { titulos = []; }
+  }
+  const conv = loadConv();
+  const pregunta = esManga ? 'Recomiéndame un manga' : 'Recomiéndame un anime';
+  let textoBot;
+  if (titulos && titulos.length) {
+    textoBot = (esManga ? 'Mangas sugeridos: ' : 'Animes sugeridos: ') + titulos.join(' · ');
+  } else {
+    textoBot = 'No pude pedir recomendaciones ahora (el motor no contestó). Prueba de nuevo en un rato o cambia el motor en Ajustes.';
+  }
+  conv.messages = (conv.messages || []).concat([
+    { role: 'user', text: pregunta, at: Date.now() },
+    { role: 'bot', text: textoBot, at: Date.now() }
+  ]);
+  saveConv(conv);
+  if (typeof kino.log === 'function') kino.log('sia: reco ' + tipo + ' ->', titulos && titulos.length ? titulos.join(' | ').slice(0, 120) : 'sin respuesta');
+  if (titulos && titulos.length) state.reco = { tipo: tipo, titulos: titulos };
+  return { state };
 }
 
 async function doSend(state, texto, contexto) {
