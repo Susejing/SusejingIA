@@ -1,7 +1,7 @@
 {
   "id": "susejingia",
   "name": "SusejingIA",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "apiVersion": 33,
   "entry": "plugin.js",
   "icon": "icon.png",
@@ -91,9 +91,16 @@
   },
   "signature": {
     "authorKey": "be399eb52081ebfee672d8dc768ee2ddb3c141a0fd55f8238c8c2290add57e7a",
-    "value": "becbd4a188f65d784e2fa5184324455891ac7ac2df96a551b1d40eef76df5ca783eb041da232cd492dd141425333d5f8e405f462bb9fc1c059c2ac726ed98f00"
+    "value": "c08069442e3add8993a7b59dd095aa111e320c20d83c3d94b7e04d916482e1a3d068f543571ea8c876b50dadb07afe8c5ac8500e7ea82d859e713f7437072f0f"
   },
   "consumes": {
+    "mangatrack": {
+      "author": "Susejing",
+      "door": "mangas",
+      "calls": [
+        "populares"
+      ]
+    },
     "anifeed": {
       "author": "Susejing",
       "door": "emision",

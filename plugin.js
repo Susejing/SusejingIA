@@ -1,12 +1,14 @@
-// SusejingIA 0.2.1 — «Recomiéndame y llévame»
-// Asistente de IA para Kino y hub de conexión con los plugins de Susejing:
-// AniFeed (emisión del día y noticias), AniTrack (cuenta), recomendaciones que
-// llevan a MangaTrack/AniJing por la búsqueda global de Kino, catálogos de otros
-// autores (p. ej. ClaudIA) e instalación de lo que falte del ecosistema.
-// Motores: Kilo (IA de Kino) o tu propia llave de Mistral, Groq u OpenRouter.
-// La llave la guarda cada usuario en su aparato; nunca va incluida en el plugin.
+// SusejingIA 0.2.2 — «El manga de MangaTrack»
+// La recomendación de mangas sale de MangaTrack de verdad (su puerta «mangas»,
+// publicada en la 0.8.3: el riel Populares de su Inicio o MangaDex por
+// seguidores); la IA solo entra si la puerta no contesta. Además: hub con
+// estado Instalado ✓, sugerencias que llevan a MangaTrack/AniJing por la
+// búsqueda global de Kino, catálogos de otros autores e instalación de lo
+// que falte del ecosistema. Motores: Kilo (IA de Kino) o tu propia llave de
+// Mistral, Groq u OpenRouter. La llave la guarda cada usuario en su aparato;
+// nunca va incluida en el plugin.
 
-var VERSION = '0.2.1';
+var VERSION = '0.2.2';
 
 // ── Proveedores (API estilo OpenAI) ──────────────────────────────────────────
 var PROVIDERS = {
@@ -308,7 +310,7 @@ var ECOSISTEMA = [
   { nom: 'AniFeed', des: 'Noticias de anime y calendario de emisión.', puerta: 'puerta pública: emisión del día y noticias', repo: 'Susejing/kino-anifeed' },
   { nom: 'AniTrack', des: 'Tus listas de AniList y MyAnimeList al día.', puerta: 'puerta pública: cuenta y progreso de manga', repo: 'Susejing/kino-anitrack' },
   { nom: 'AniJing', des: 'Anime y donghua en 13 fuentes, con dique anti-tope.', puerta: 'consume la IA de SusejingIA · Inicio ▸ «Recomiéndame un anime» te lleva aquí', repo: 'Susejing/AniJing' },
-  { nom: 'MangaTrack', des: 'Mangas en español, con vinculación a AniList.', puerta: 'consume la IA de SusejingIA · Inicio ▸ «Recomiéndame un manga» te lleva aquí', repo: 'Susejing/kino-mangatrack' },
+  { nom: 'MangaTrack', des: 'Mangas en español, con vinculación a AniList.', puerta: 'puerta «mangas»: sus populares alimentan «Recomiéndame un manga»', repo: 'Susejing/kino-mangatrack' },
   { nom: 'FlixTrack', des: 'Películas y series.', puerta: 'aún sin puerta pública', repo: 'Susejing/kino-flixtrack' },
   { nom: 'TubeKino', des: 'Videos de YouTube como canales.', puerta: 'aún sin puerta pública', repo: 'Susejing/Tubekino' },
   { nom: 'Bilibili', des: 'Videos y bangumi de Bilibili.', puerta: 'aún sin puerta pública', repo: 'Susejing/Bilibili' },
@@ -368,8 +370,8 @@ function chatView(state, ctx) {
     children.push({ type: 'Card', key: 'reco-card', variant: 'outlined', padding: 12, children: [{ type: 'Column', key: 'reco-c', gap: 8, children: [
       { type: 'Text', key: 'reco-h', style: 'p', bold: true, ...twin('Llévame a «' + destino + '»', 'Take me to «' + destino + '»') },
       { type: 'Text', key: 'reco-t', style: 'caption', color: 'muted', ...twin(
-        'Toca un título: Kino lo busca entre todos tus plugins instalados (' + destino + ' primero si lo tiene).',
-        'Tap a title: Kino searches it across all your installed plugins (' + destino + ' first when it has it).'
+        'Toca un título: Kino lo busca entre tus plugins y abre el resultado quien lo tenga (para mangas, MangaTrack).',
+        'Tap a title: Kino searches it across your plugins and whoever has it opens the result (for manga, MangaTrack).'
       ) }
     ].concat(reco.titulos.map((t, i) => ({ type: 'Button', variant: 'secondary', key: 'reco-b-' + i, icon: 'search', labelText: String(t).slice(0, 60), labelTextEn: String(t).slice(0, 60), onPressed: { event: 'buscar', arg: String(t).slice(0, 120) } }))) }] });
   }
@@ -735,36 +737,71 @@ async function runTip(state, id) {
 // Recomendaciones con destino: la IA nombra 3 títulos reales y la tarjeta del
 // chat los convierte en botones que abren la búsqueda GLOBAL de Kino (todas las
 // fuentes: MangaTrack, AniJing, etc.). Si el JSON no llega, relevo en texto plano.
+// Populares de verdad desde MangaTrack (puerta «mangas», llamada «populares»,
+// publicada en su 0.8.3): el riel «Populares» de su Inicio o, en su defecto,
+// la lista de MangaDex por seguidores. Sin inventar nada.
+async function popularesDeMangaTrack(max) {
+  const entries = await askAll('mangatrack', 'populares', { max: max || 12 }, 6000);
+  const e = entradaBuena(entries);
+  return e && Array.isArray(e.value) ? e.value : null;
+}
+
 async function askReco(state, tipo) {
   const esManga = tipo === 'manga';
   state.tab = 'chat';
   state.inputs = Object.assign({}, state.inputs || {}, { msg: '', homeMsg: '' });
   let titulos = null;
-  try {
-    const j = await proto_ai_askJson({
-      prompt: esManga
-        ? 'Recomiéndame 3 mangas que valgan la pena leer hoy, variados (un clásico, uno en curso, una joya escondida).'
-        : 'Recomiéndame 3 animes que valgan la pena ver hoy, variados (un clásico, uno en curso, una joya escondida).',
-      system: 'Devuelve EXCLUSIVAMENTE JSON válido {"titulos": ["...", "...", "..."]} con 3 títulos reales de ' + (esManga ? 'mangas' : 'animes') + '. Sin numeración, sin comillas dentro de cada título, sin explicaciones.'
-    });
-    const o = JSON.parse(j.json);
-    if (o && Array.isArray(o.titulos)) {
-      titulos = o.titulos.map((x) => String(x || '').replace(/^["'\s]+|["'\s]+$/g, '')).filter((x) => x && x.length <= 80).slice(0, 3);
-    }
-  } catch (e) { titulos = null; }
+  let etiqueta = null;
+  if (esManga) {
+    // v0.2.2 — LA CURA DEL MANGA DE VERDAD: primero los populares REALES de
+    // MangaTrack (la fuente que la persona tiene activa); solo si la puerta
+    // no contesta, la IA sugiere con el criterio endurecido de lectura.
+    try {
+      const pops = await popularesDeMangaTrack(12);
+      if (pops && pops.length) {
+        const limpio = pops.map((x) => String(x && x.title || '').trim()).filter((t) => t && t.length <= 80);
+        if (limpio.length) {
+          const dia = Math.floor(Date.now() / 86400000);
+          const offs = dia % limpio.length;
+          const girados = [];
+          for (let i = 0; i < limpio.length && girados.length < 3; i++) girados.push(limpio[(offs + i) % limpio.length]);
+          titulos = girados;
+          const fuente = String((pops[0] && pops[0].fuente) || '').trim();
+          etiqueta = 'Populares de MangaTrack' + (fuente ? ' (' + fuente + ')' : '') + ': ';
+          if (typeof kino.log === 'function') kino.log('sia: reco manga via MangaTrack (' + (fuente || 'sin fuente') + ') ->', girados.join(' | ').slice(0, 120));
+        }
+      }
+    } catch (e) { /* la puerta no contestó: sigue la IA */ }
+  }
   if (!titulos || !titulos.length) {
     try {
+      const j = await proto_ai_askJson({
+        prompt: esManga
+          ? 'Recomiéndame 3 MANGAS DE LECTURA (mangas, manhwas o webtoons) que valgan la pena leer hoy, en español, variados. EVITA títulos conocidos sobre todo por su adaptación al anime: quiero lecturas, no series de TV.'
+          : 'Recomiéndame 3 animes que valgan la pena ver hoy, variados (un clásico, uno en curso, una joya escondida).',
+        system: 'Devuelve EXCLUSIVAMENTE JSON válido {"titulos": ["...", "...", "..."]} con 3 títulos reales de ' + (esManga ? 'MANGAS de lectura (nunca animes)' : 'animes') + '. Sin numeración, sin comillas dentro de cada título, sin explicaciones.'
+      });
+      const o = JSON.parse(j.json);
+      if (o && Array.isArray(o.titulos)) {
+        titulos = o.titulos.map((x) => String(x || '').replace(/^["'\s]+|["'\s]+$/g, '')).filter((x) => x && x.length <= 80).slice(0, 3);
+        etiqueta = esManga ? 'Mangas sugeridos: ' : 'Animes sugeridos: ';
+      }
+    } catch (e) { titulos = null; }
+  }
+  if ((!titulos || !titulos.length) && !etiqueta) {
+    try {
       const r = await responder(esManga
-        ? 'Recomiéndame 3 mangas: SOLO los títulos, uno por línea, sin numeración ni explicaciones.'
+        ? 'Recomiéndame 3 MANGAS DE LECTURA (mangas, manhwas o webtoons) en español: SOLO los títulos, uno por línea, sin numeración ni explicaciones. Evita títulos famosos por su anime.'
         : 'Recomiéndame 3 animes: SOLO los títulos, uno por línea, sin numeración ni explicaciones.');
       titulos = String(r.text).split('\n').map((l) => l.replace(/^[-•*\d.)\s]+/, '').replace(/^["'\s]+|["'\s]+$/g, '').trim()).filter((l) => l && l.length >= 2 && l.length <= 80).slice(0, 3);
+      etiqueta = esManga ? 'Mangas sugeridos: ' : 'Animes sugeridos: ';
     } catch (e) { titulos = []; }
   }
   const conv = loadConv();
   const pregunta = esManga ? 'Recomiéndame un manga' : 'Recomiéndame un anime';
   let textoBot;
   if (titulos && titulos.length) {
-    textoBot = (esManga ? 'Mangas sugeridos: ' : 'Animes sugeridos: ') + titulos.join(' · ');
+    textoBot = (etiqueta || (esManga ? 'Mangas sugeridos: ' : 'Animes sugeridos: ')) + titulos.join(' · ');
   } else {
     textoBot = 'No pude pedir recomendaciones ahora (el motor no contestó). Prueba de nuevo en un rato o cambia el motor en Ajustes.';
   }
@@ -773,7 +810,7 @@ async function askReco(state, tipo) {
     { role: 'bot', text: textoBot, at: Date.now() }
   ]);
   saveConv(conv);
-  if (typeof kino.log === 'function') kino.log('sia: reco ' + tipo + ' ->', titulos && titulos.length ? titulos.join(' | ').slice(0, 120) : 'sin respuesta');
+  if (!etiqueta && typeof kino.log === 'function') kino.log('sia: reco ' + tipo + ' ->', titulos && titulos.length ? titulos.join(' | ').slice(0, 120) : 'sin respuesta');
   if (titulos && titulos.length) state.reco = { tipo: tipo, titulos: titulos };
   return { state };
 }
