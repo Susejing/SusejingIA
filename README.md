@@ -11,6 +11,14 @@ En modo **Automático** el plugin prueba tus llaves configuradas en orden y, si 
 ## Para otros plugins
 SusejingIA expone el protocolo de IA de Kino (`provides.ai`): `models`, `ask` y `askJson`. Otros plugins pueden usarlo como motor con `engine`/`model` = `kilo`, `mistral`, `groq` u `openrouter`.
 
+## Verificación de Telegram
+
+SusejingIA usa la verificación oficial de Kino: para usarlo hay que estar verificado en el [grupo de Telegram de Kino](https://t.me/Kinoapptv). Al instalar o actualizar, Kino te invita a unirte y vincular tu cuenta de Telegram (una sola vez por aparato); la primera vez que abras SusejingIA verás un candado con un botón **«Verificar ahora»** y otro para unirte al grupo.
+
+- La verificación se guarda en tu aparato y no caduca, pero se repite si reinstalas el plugin o si apagas «Dejar que sepa mi usuario de Telegram» en Ajustes.
+- Kino le da al plugin un identificador estable de tu Telegram (un pseudónimo), nunca tu nombre ni tu número.
+
+
 ## Instalación
 Busca **SusejingIA** en la tienda de plugins de Kino.
 Repositorio: `Susejing/SusejingIA`
