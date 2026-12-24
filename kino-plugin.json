@@ -1,7 +1,7 @@
 {
   "id": "susejingia",
   "name": "SusejingIA",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "apiVersion": 33,
   "entry": "plugin.js",
   "icon": "icon.png",
@@ -16,7 +16,8 @@
   "capabilities": [
     "screen",
     "ai",
-    "identity"
+    "identity",
+    "vault"
   ],
   "hosts": [
     "api.mistral.ai",
@@ -92,7 +93,7 @@
   },
   "signature": {
     "authorKey": "be399eb52081ebfee672d8dc768ee2ddb3c141a0fd55f8238c8c2290add57e7a",
-    "value": "51884687e91aa9fa9ac7dc9c8cbb5b85dad06c78f61e3192b944f324d02e52c02ba7a7bb9d12f6a9868aa4a4d97356ac2a6782bcd8acde3708af6ac9d5da6f00"
+    "value": "88647273f4a28d1577008fbf6f66aab6ba418cbfb018343112483b7073abc48d84e61527ddb03869270d25ed296dcb1f9a792bc76ec77d7a6e461a1c3f377e09"
   },
   "consumes": {
     "mangatrack": {
